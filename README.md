@@ -124,6 +124,8 @@ O navegador do celular exige HTTPS confiável para liberar a câmera. `localhost
    ```powershell
    New-Item -ItemType Directory -Force .cert
    mkcert -key-file .cert/dev-key.pem -cert-file .cert/dev-cert.pem localhost 127.0.0.1 192.168.1.20
+   $mkcertRoot = mkcert -CAROOT
+   Copy-Item (Join-Path $mkcertRoot 'rootCA.pem') .cert/rootCA.pem
    ```
 3. Reinicie o Vite. Com os dois arquivos em `.cert/`, ele inicia em HTTPS e mantém o proxy para o backend .NET.
 4. Transfira `.cert/rootCA.pem` para o celular, instale-o como certificado raiz e marque-o como confiável nas configurações do aparelho. Abra `https://192.168.1.20:5173` (usando o IP real). Computador e celular precisam estar na mesma rede Wi-Fi.

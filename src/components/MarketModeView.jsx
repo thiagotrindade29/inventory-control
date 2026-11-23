@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react'
-import BarcodeScannerModal from './BarcodeScannerModal.jsx'
-import NfeImportModal from './NfeImportModal.jsx'
+import { lazy, Suspense, useMemo, useState } from 'react'
+
+const BarcodeScannerModal = lazy(() => import('./BarcodeScannerModal.jsx'))
+const NfeImportModal = lazy(() => import('./NfeImportModal.jsx'))
 
 export default function MarketModeView({
   products = [],
@@ -676,28 +677,32 @@ export default function MarketModeView({
       </div>
 
       {/* Modal Leitor de Código de Barras por Câmera */}
-      <BarcodeScannerModal
-        isOpen={scannerOpen}
-        onClose={() => setScannerOpen(false)}
-        onScanSuccess={handleBarcodeScanned}
-      />
+      <Suspense fallback={null}>
+        <BarcodeScannerModal
+          isOpen={scannerOpen}
+          onClose={() => setScannerOpen(false)}
+          onScanSuccess={handleBarcodeScanned}
+        />
+      </Suspense>
 
       {/* Modal Importador de NF-e */}
       {nfeModalOpen && (
-        <NfeImportModal
-          categories={categories}
-          onClose={() => setNfeModalOpen(false)}
-          onImportSuccess={async (payload) => {
-            const result = await onFinishPurchase(payload)
-            setFinishedSummary({
-              storeName: result.store_name,
-              totalAmount: result.total_amount,
-              itemsCount: payload.items.length,
-              totalUnits: payload.items.reduce((s, i) => s + Number(i.quantity), 0),
-            })
-            setNfeModalOpen(false)
-          }}
-        />
+        <Suspense fallback={null}>
+          <NfeImportModal
+            categories={categories}
+            onClose={() => setNfeModalOpen(false)}
+            onImportSuccess={async (payload) => {
+              const result = await onFinishPurchase(payload)
+              setFinishedSummary({
+                storeName: result.store_name,
+                totalAmount: result.total_amount,
+                itemsCount: payload.items.length,
+                totalUnits: payload.items.reduce((s, i) => s + Number(i.quantity), 0),
+              })
+              setNfeModalOpen(false)
+            }}
+          />
+        </Suspense>
       )}
     </div>
   )

@@ -1,19 +1,20 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import './App.css'
 import './Shell.css'
 import AuthView from './components/AuthView.jsx'
-import UsersView from './components/UsersView.jsx'
-import CategoriesView from './components/CategoriesView.jsx'
 import DashboardView from './components/DashboardView.jsx'
-import FinancialView from './components/FinancialView.jsx'
-import MarketModeView from './components/MarketModeView.jsx'
-import MovementModal from './components/MovementModal.jsx'
-import MovementsView from './components/MovementsView.jsx'
-import NfeImportModal from './components/NfeImportModal.jsx'
-import ProductModal from './components/ProductModal.jsx'
-import ProductsView from './components/ProductsView.jsx'
 import Sidebar from './components/Sidebar.jsx'
 import { api, clearAuthSession, getAuthSession, setAuthSession } from './services/api.js'
+
+const UsersView = lazy(() => import('./components/UsersView.jsx'))
+const CategoriesView = lazy(() => import('./components/CategoriesView.jsx'))
+const FinancialView = lazy(() => import('./components/FinancialView.jsx'))
+const MarketModeView = lazy(() => import('./components/MarketModeView.jsx'))
+const MovementModal = lazy(() => import('./components/MovementModal.jsx'))
+const MovementsView = lazy(() => import('./components/MovementsView.jsx'))
+const NfeImportModal = lazy(() => import('./components/NfeImportModal.jsx'))
+const ProductModal = lazy(() => import('./components/ProductModal.jsx'))
+const ProductsView = lazy(() => import('./components/ProductsView.jsx'))
 
 function App() {
   const [authChecked, setAuthChecked] = useState(false)
@@ -21,7 +22,7 @@ function App() {
   const [authUser, setAuthUser] = useState(() => getAuthSession()?.user || null)
   const [activeTab, setActiveTab] = useState('dashboard')
   const [apiOnline, setApiOnline] = useState(false)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => Boolean(getAuthSession()))
   const [toast, setToast] = useState(null)
   const [nfeModalOpen, setNfeModalOpen] = useState(false)
 
@@ -90,10 +91,9 @@ function App() {
 
   useEffect(() => {
     if (!authChecked || !getAuthSession()) {
-      setLoading(false)
       return
     }
-    loadCoreData(filters)
+    void Promise.resolve().then(() => loadCoreData(filters))
   }, [authChecked, authUser, loadCoreData, filters])
 
   function handleAuthenticated(session) {
@@ -234,98 +234,106 @@ function App() {
           <div className="loading-state">Carregando dados do PostgreSQL...</div>
         ) : (
           <>
-            {activeTab === 'dashboard' && (
-              <DashboardView
-                dashboard={dashboard}
-                onNavigate={handleNavigate}
-                onOpenNewProduct={() => setProductModal({ open: true, product: null })}
-                onQuickMovement={(product, type) =>
-                  setMovementModal({ open: true, product, type })
-                }
-              />
-            )}
+            <Suspense fallback={<div className="loading-state">Carregando módulo...</div>}>
+              {activeTab === 'dashboard' && (
+                <DashboardView
+                  dashboard={dashboard}
+                  onNavigate={handleNavigate}
+                  onOpenNewProduct={() => setProductModal({ open: true, product: null })}
+                  onQuickMovement={(product, type) =>
+                    setMovementModal({ open: true, product, type })
+                  }
+                />
+              )}
 
-            {activeTab === 'products' && (
-              <ProductsView
-                products={products}
-                categories={categories}
-                filters={filters}
-                onFilterChange={setFilters}
-                onOpenNewProduct={() => setProductModal({ open: true, product: null })}
-                onEditProduct={(product) => setProductModal({ open: true, product })}
-                onDeleteProduct={handleDeleteProduct}
-                onQuickMovement={(product, type) =>
-                  setMovementModal({ open: true, product, type })
-                }
-              />
-            )}
+              {activeTab === 'products' && (
+                <ProductsView
+                  products={products}
+                  categories={categories}
+                  filters={filters}
+                  onFilterChange={setFilters}
+                  onOpenNewProduct={() => setProductModal({ open: true, product: null })}
+                  onEditProduct={(product) => setProductModal({ open: true, product })}
+                  onDeleteProduct={handleDeleteProduct}
+                  onQuickMovement={(product, type) =>
+                    setMovementModal({ open: true, product, type })
+                  }
+                />
+              )}
 
-            {activeTab === 'movements' && (
-              <MovementsView
-                movements={movements}
-                hasProducts={allProducts.length > 0}
-                onOpenNewMovement={() =>
-                  setMovementModal({ open: true, product: null, type: 'IN' })
-                }
-              />
-            )}
+              {activeTab === 'movements' && (
+                <MovementsView
+                  movements={movements}
+                  hasProducts={allProducts.length > 0}
+                  onOpenNewMovement={() =>
+                    setMovementModal({ open: true, product: null, type: 'IN' })
+                  }
+                />
+              )}
 
-            {activeTab === 'categories' && (
-              <CategoriesView
-                categories={categories}
-                onCreate={handleCreateCategory}
-                onUpdate={handleUpdateCategory}
-                onDelete={handleDeleteCategory}
-              />
-            )}
+              {activeTab === 'categories' && (
+                <CategoriesView
+                  categories={categories}
+                  onCreate={handleCreateCategory}
+                  onUpdate={handleUpdateCategory}
+                  onDelete={handleDeleteCategory}
+                />
+              )}
 
-            {activeTab === 'market' && (
-              <MarketModeView
-                products={allProducts}
-                categories={categories}
-                onFinishPurchase={handleFinishPurchase}
-                onNavigate={handleNavigate}
-              />
-            )}
+              {activeTab === 'market' && (
+                <MarketModeView
+                  products={allProducts}
+                  categories={categories}
+                  onFinishPurchase={handleFinishPurchase}
+                  onNavigate={handleNavigate}
+                />
+              )}
 
-            {activeTab === 'finance' && (
-              <FinancialView
-                financialData={financialData}
-                onRefresh={() => loadCoreData(filters)}
-                onNavigate={handleNavigate}
-              />
-            )}
+              {activeTab === 'finance' && (
+                <FinancialView
+                  financialData={financialData}
+                  onRefresh={() => loadCoreData(filters)}
+                  onNavigate={handleNavigate}
+                />
+              )}
 
-            {activeTab === 'users' && authUser.roles?.includes('Admin') && <UsersView />}
+              {activeTab === 'users' && authUser.roles?.includes('Admin') && <UsersView />}
+            </Suspense>
           </>
         )}
       </main>
 
       {productModal.open && (
-        <ProductModal
-          product={productModal.product}
-          categories={categories}
-          onClose={() => setProductModal({ open: false, product: null })}
-          onSave={handleSaveProduct}
-        />
+        <Suspense fallback={null}>
+          <ProductModal
+            product={productModal.product}
+            categories={categories}
+            onClose={() => setProductModal({ open: false, product: null })}
+            onSave={handleSaveProduct}
+          />
+        </Suspense>
       )}
 
       {movementModal.open && (
-        <MovementModal
-          products={allProducts}
-          initialProduct={movementModal.product}
-          initialType={movementModal.type}
-          onClose={() => setMovementModal({ open: false, product: null, type: 'IN' })}
-          onSave={handleSaveMovement}
-        />
+        <Suspense fallback={null}>
+          <MovementModal
+            products={allProducts}
+            initialProduct={movementModal.product}
+            initialType={movementModal.type}
+            onClose={() => setMovementModal({ open: false, product: null, type: 'IN' })}
+            onSave={handleSaveMovement}
+          />
+        </Suspense>
       )}
 
       {nfeModalOpen && (
-        <NfeImportModal
-          categories={categories}
-          onClose={() => setNfeModalOpen(false)}
-          onImportSuccess={handleFinishPurchase}
-        />
+        <Suspense fallback={null}>
+          <NfeImportModal
+            categories={categories}
+            onClose={() => setNfeModalOpen(false)}
+            onImportSuccess={handleFinishPurchase}
+          />
+        </Suspense>
       )}
 
       {toast && (

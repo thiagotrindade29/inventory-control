@@ -12,7 +12,20 @@ export default function UsersView() {
     setUsers(await api.getUsers())
   }
 
-  useEffect(() => { refresh().catch((err) => setError(err.message)) }, [])
+  useEffect(() => {
+    let isMounted = true
+    api.getUsers()
+      .then((data) => {
+        if (isMounted) setUsers(data)
+      })
+      .catch((err) => {
+        if (isMounted) setError(err.message)
+      })
+
+    return () => {
+      isMounted = false
+    }
+  }, [])
 
   async function createUser(event) {
     event.preventDefault()

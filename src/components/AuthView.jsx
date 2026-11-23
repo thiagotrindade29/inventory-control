@@ -2,8 +2,10 @@ import { useState } from 'react'
 import '../Auth.css'
 import { api, setAuthSession } from '../services/api.js'
 
+const currentYear = new Date().getFullYear()
+
 export default function AuthView({ setupRequired, onAuthenticated }) {
-  const [isSetup, setIsSetup] = useState(setupRequired)
+  const [isSetup] = useState(setupRequired)
   const [form, setForm] = useState({ email: '', password: '', displayName: '', bootstrapKey: '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -89,7 +91,7 @@ export default function AuthView({ setupRequired, onAuthenticated }) {
           </div>
         </section>
       </div>
-      <footer className="auth-copyright">© {new Date().getFullYear()} AstroGestão</footer>
+      <footer className="auth-copyright">© {currentYear} AstroGestão</footer>
     </main>
   )
 }

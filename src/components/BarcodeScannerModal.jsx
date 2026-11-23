@@ -1,23 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode'
 
+const SECURE_CONTEXT_ERROR = 'O navegador só libera a câmera em uma origem segura. Abra o sistema em HTTPS com certificado confiável; localhost funciona apenas no próprio computador.'
+
 export default function BarcodeScannerModal({ isOpen, onClose, onScanSuccess }) {
   const [cameraActive, setCameraActive] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
   const html5QrCodeRef = useRef(null)
   const scannerContainerId = 'interactive-barcode-scanner'
+  const cameraAvailable = typeof window !== 'undefined' &&
+    window.isSecureContext && typeof navigator !== 'undefined' &&
+    Boolean(navigator.mediaDevices?.getUserMedia)
+  const visibleErrorMessage = errorMessage || (cameraAvailable ? '' : SECURE_CONTEXT_ERROR)
 
   useEffect(() => {
     if (!isOpen) return
 
     let isMounted = true
-    setErrorMessage('')
-    setCameraActive(false)
-
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      setErrorMessage(
-        'O navegador só libera a câmera em uma origem segura. Abra o sistema em HTTPS com certificado confiável; localhost funciona apenas no próprio computador.'
-      )
+    if (!cameraAvailable) {
       return () => {
         isMounted = false
       }
@@ -94,9 +94,11 @@ export default function BarcodeScannerModal({ isOpen, onClose, onScanSuccess }) 
         html5QrCodeRef.current.stop().catch(() => {})
       }
     }
-  }, [isOpen, onScanSuccess])
+  }, [cameraAvailable, isOpen, onScanSuccess])
 
   function handleClose() {
+    setCameraActive(false)
+    setErrorMessage('')
     if (html5QrCodeRef.current && html5QrCodeRef.current.isScanning) {
       html5QrCodeRef.current.stop().finally(() => {
         onClose()
@@ -124,10 +126,10 @@ export default function BarcodeScannerModal({ isOpen, onClose, onScanSuccess }) 
         </div>
 
         <div className="modal-body text-center">
-          {errorMessage ? (
+          {visibleErrorMessage ? (
             <div className="scanner-error-box">
               <span className="error-icon">⚠️</span>
-              <p>{errorMessage}</p>
+              <p>{visibleErrorMessage}</p>
               <button
                 type="button"
                 className="btn btn-secondary mt-3"

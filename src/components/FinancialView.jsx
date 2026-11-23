@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+
+const EMPTY_LIST = []
 
 export default function FinancialView({ financialData, onRefresh, onNavigate }) {
   const [selectedPurchaseId, setSelectedPurchaseId] = useState(null)
@@ -7,11 +9,10 @@ export default function FinancialView({ financialData, onRefresh, onNavigate }) 
   const [filterCategory, setFilterCategory] = useState('')
 
   const overview = financialData?.overview || {}
-  const spendingByCategory = financialData?.spendingByCategory || []
+  const spendingByCategory = financialData?.spendingByCategory ?? EMPTY_LIST
   const topInflation = financialData?.topInflation || []
-  const topDeflation = financialData?.topDeflation || []
   const purchases = financialData?.purchases || []
-  const allItems = financialData?.items || []
+  const allItems = financialData?.items ?? EMPTY_LIST
 
   // Calcular total de gastos em categorias para as barras de progresso
   const totalCategorySpent = useMemo(() => {
