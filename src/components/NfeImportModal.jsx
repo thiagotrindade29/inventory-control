@@ -2,6 +2,46 @@ import { useRef, useState } from 'react'
 import jsQR from 'jsqr'
 import { api } from '../services/api.js'
 
+async function inspectReceiptImage(image) {
+  const maxDimension = 2400
+  const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight))
+  const width = Math.max(1, Math.round(image.naturalWidth * scale))
+  const height = Math.max(1, Math.round(image.naturalHeight * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) throw new Error('Não foi possível preparar a imagem para leitura.')
+
+  if (typeof globalThis.BarcodeDetector === 'function') {
+    try {
+      const detector = new globalThis.BarcodeDetector({ formats: ['qr_code'] })
+      const [barcode] = await detector.detect(image)
+      if (barcode?.rawValue) {
+        context.drawImage(image, 0, 0, width, height)
+        return { qrContent: barcode.rawValue.trim(), canvas }
+      }
+    } catch {
+      // Alguns navegadores expõem BarcodeDetector, mas não implementam QR Code.
+    }
+  }
+
+  context.drawImage(image, 0, 0, width, height)
+  let imageData = context.getImageData(0, 0, width, height)
+  let qrCode = jsQR(imageData.data, width, height, { inversionAttempts: 'attemptBoth' })
+
+  if (!qrCode) {
+    context.filter = 'grayscale(1) contrast(1.6)'
+    context.drawImage(image, 0, 0, width, height)
+    context.filter = 'none'
+    imageData = context.getImageData(0, 0, width, height)
+    qrCode = jsQR(imageData.data, width, height, { inversionAttempts: 'attemptBoth' })
+  }
+
+  return { qrContent: qrCode?.data?.trim() || '', canvas }
+}
+
 export default function NfeImportModal({
   categories = [],
   onClose,
@@ -17,6 +57,7 @@ export default function NfeImportModal({
   const [storeName, setStoreName] = useState('')
   const [notes, setNotes] = useState('')
   const [items, setItems] = useState([])
+  const [hasPriceEdits, setHasPriceEdits] = useState(false)
 
   const fileInputRef = useRef(null)
   const xmlInputRef = useRef(null)
@@ -27,9 +68,11 @@ export default function NfeImportModal({
     setError('')
     setLoading(true)
     setLoadingProgress('Carregando imagem do cupom...')
+    let imageUrl = ''
+    let qrLookupMessage = ''
 
     try {
-      const imageUrl = URL.createObjectURL(file)
+      imageUrl = URL.createObjectURL(file)
       const img = new Image()
 
       await new Promise((resolve, reject) => {
@@ -38,40 +81,19 @@ export default function NfeImportModal({
         img.src = imageUrl
       })
 
-      // PASSO 1: Tentar ler QR Code na imagem (Decodificação ultra-rápida via jsQR)
+      // PASSO 1: tentar o detector nativo e depois o jsQR com imagem em maior resolução.
       setLoadingProgress('Procurando QR Code da SEFAZ na foto...')
-      const canvas = document.createElement('canvas')
-      const ctx = canvas.getContext('2d')
+      const { qrContent, canvas } = await inspectReceiptImage(img)
 
-      // Redimensionar canvas para resolução ideal de leitura
-      const maxDim = 1600
-      let { width, height } = img
-      if (width > maxDim || height > maxDim) {
-        if (width > height) {
-          height = Math.round((height * maxDim) / width)
-          width = maxDim
-        } else {
-          width = Math.round((width * maxDim) / height)
-          height = maxDim
-        }
-      }
-
-      canvas.width = width
-      canvas.height = height
-      ctx.drawImage(img, 0, 0, width, height)
-
-      const imgData = ctx.getImageData(0, 0, width, height)
-      const qrCode = jsQR(imgData.data, width, height, { inversionAttempts: 'attemptBoth' })
-
-      if (qrCode && qrCode.data && qrCode.data.startsWith('http')) {
+      if (/^https?:\/\//i.test(qrContent)) {
         setLoadingProgress('⚡ QR Code identificado! Consultando dados oficiais da SEFAZ...')
         try {
-          const sefazResult = await api.parseNfeUrl(qrCode.data)
+          const sefazResult = await api.parseNfeUrl(qrContent)
           populateParsedData(sefazResult, 'QR Code da SEFAZ')
           setLoading(false)
           return
-        } catch (sefazErr) {
-          console.warn('Falha na consulta da SEFAZ via QR Code, tentando OCR...', sefazErr)
+        } catch {
+          qrLookupMessage = 'O QR Code foi lido, mas o portal da SEFAZ não retornou os dados da nota.'
         }
       }
 
@@ -79,9 +101,12 @@ export default function NfeImportModal({
       setLoadingProgress('Lendo texto do cupom fiscal com OCR (aguarde alguns instantes)...')
       const { createWorker } = await import('tesseract.js')
       const worker = await createWorker('por')
-
-      const ocrResult = await worker.recognize(canvas)
-      await worker.terminate()
+      let ocrResult
+      try {
+        ocrResult = await worker.recognize(canvas)
+      } finally {
+        await worker.terminate()
+      }
 
       const text = ocrResult?.data?.text || ''
       if (!text.trim()) {
@@ -92,8 +117,10 @@ export default function NfeImportModal({
       const textResult = await api.parseNfeText(text)
       populateParsedData(textResult, 'Foto / OCR')
     } catch (err) {
-      setError(err.message || 'Erro ao processar imagem do cupom.')
+      const processingError = err.message || 'Erro ao processar imagem do cupom.'
+      setError([qrLookupMessage, processingError].filter(Boolean).join(' '))
     } finally {
+      if (imageUrl) URL.revokeObjectURL(imageUrl)
       setLoading(false)
       setLoadingProgress('')
     }
@@ -194,10 +221,12 @@ export default function NfeImportModal({
     }))
 
     setItems(formattedItems)
+    setHasPriceEdits(false)
   }
 
   // Ações na tabela de itens
   function handleUpdateItem(id, field, value) {
+    if (field === 'quantity' || field === 'unitPrice') setHasPriceEdits(true)
     setItems((prev) =>
       prev.map((it) => {
         if (it.id !== id) return it
@@ -223,10 +252,12 @@ export default function NfeImportModal({
   }
 
   function handleRemoveItem(id) {
+    setHasPriceEdits(true)
     setItems((prev) => prev.filter((it) => it.id !== id))
   }
 
   function handleAddNewItem() {
+    setHasPriceEdits(true)
     setItems((prev) => [
       ...prev,
       {
@@ -251,6 +282,8 @@ export default function NfeImportModal({
   // Totalizador da nota
   const computedTotal = items.reduce((acc, it) => acc + (Number(it.totalPrice) || 0), 0)
   const computedUnits = items.reduce((acc, it) => acc + (Number(it.quantity) || 0), 0)
+  const invoiceTotal = Number(parsedData?.totalAmount) || 0
+  const purchaseTotal = invoiceTotal > 0 && !hasPriceEdits ? invoiceTotal : computedTotal
 
   // Finalizar e enviar para o estoque (chama atomicamente POST /api/purchases)
   async function handleConfirmImport() {
@@ -264,6 +297,7 @@ export default function NfeImportModal({
     try {
       const payload = {
         store_name: storeName.trim() || 'Supermercado',
+        total_amount: purchaseTotal,
         notes: notes.trim() || 'Importação de Cupom Fiscal',
         items: items.map((it) => ({
           product_id: it.productId,
@@ -634,11 +668,22 @@ export default function NfeImportModal({
                 <div className="review-totals">
                   <div className="totals-info">
                     <span>
-                      Total: <strong>{items.length} itens</strong> ({computedUnits.toFixed(2)} un)
+                      <strong>{items.length} itens</strong> ({computedUnits.toFixed(2)} un)
                     </span>
                     <strong className="grand-total">
-                      R$ {computedTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      Total financeiro: R$ {purchaseTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </strong>
+                    {invoiceTotal > 0 && (
+                      <span>
+                        Total identificado na NFC-e: R$ {invoiceTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        {hasPriceEdits ? ' (o valor salvo seguirá os itens alterados)' : ''}
+                      </span>
+                    )}
+                    {invoiceTotal > 0 && !hasPriceEdits && Math.abs(invoiceTotal - computedTotal) >= 0.01 && (
+                      <span className="text-muted">
+                        A soma dos itens difere do total da nota; o financeiro usará o total informado pela NFC-e.
+                      </span>
+                    )}
                   </div>
 
                   <div className="review-actions">

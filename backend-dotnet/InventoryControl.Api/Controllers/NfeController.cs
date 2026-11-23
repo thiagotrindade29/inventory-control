@@ -1,5 +1,6 @@
 using InventoryControl.Application.DTOs;
 using InventoryControl.Application.Services;
+using InventoryControl.Domain.Entities;
 using InventoryControl.Infrastructure.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -146,14 +147,41 @@ public class NfeController : ControllerBase
     {
         var existingProducts = await _context.Products.Include(p => p.Category).ToListAsync();
         var categories = await _context.Categories.OrderBy(c => c.Name).ToListAsync();
+        var productsById = existingProducts.ToDictionary(product => product.Id);
+        var marketKey = NormalizeProductKey(nfe.StoreName);
+        var marketIdentifiers = await _context.ProductIdentifiers
+            .Where(identifier => identifier.MarketName == marketKey)
+            .ToDictionaryAsync(identifier => identifier.Code);
 
         foreach (var item in nfe.Items)
         {
-            var matched = existingProducts.FirstOrDefault(p =>
-                (!string.IsNullOrEmpty(item.Barcode) && item.Barcode.Length >= 8 &&
-                    (p.Barcode == item.Barcode || p.Sku == item.Barcode)) ||
-                string.Equals(p.Name, item.Description, StringComparison.OrdinalIgnoreCase) ||
-                p.Name.Contains(item.Description, StringComparison.OrdinalIgnoreCase));
+            Product? matched = null;
+            var itemCodes = new[] { item.Code?.Trim(), item.Barcode?.Trim() }
+                .Where(code => !string.IsNullOrWhiteSpace(code))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+            foreach (var code in itemCodes)
+            {
+                if (marketIdentifiers.TryGetValue(code!, out var identifier) &&
+                    productsById.TryGetValue(identifier.ProductId, out matched))
+                    break;
+            }
+
+            if (matched is null && !string.IsNullOrWhiteSpace(item.Barcode) && item.Barcode.Length >= 8)
+                matched = existingProducts.FirstOrDefault(product =>
+                    product.Barcode == item.Barcode || product.Sku == item.Barcode);
+
+            if (matched is null)
+            {
+                var normalizedDescription = NormalizeProductKey(item.Description);
+                var exactMatches = existingProducts
+                    .Where(product => NormalizeProductKey(product.Name) == normalizedDescription)
+                    .Take(2)
+                    .ToList();
+                if (exactMatches.Count == 1)
+                    matched = exactMatches[0];
+            }
 
             var category = matched?.Category ?? categories.FirstOrDefault(c =>
                 string.Equals(c.Name, item.SuggestedCategory, StringComparison.OrdinalIgnoreCase))
@@ -172,5 +200,17 @@ public class NfeController : ControllerBase
             item.Location = matched?.Location ?? "Despensa";
 
         }
+    }
+
+    private static string NormalizeProductKey(string value)
+    {
+        var decomposed = (value ?? string.Empty).Trim().Normalize(System.Text.NormalizationForm.FormD);
+        var withoutDiacritics = new string(decomposed
+            .Where(character => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(character) !=
+                                System.Globalization.UnicodeCategory.NonSpacingMark)
+            .ToArray());
+        return System.Text.RegularExpressions.Regex.Replace(withoutDiacritics, @"\s+", " ")
+            .Trim()
+            .ToUpperInvariant();
     }
 }

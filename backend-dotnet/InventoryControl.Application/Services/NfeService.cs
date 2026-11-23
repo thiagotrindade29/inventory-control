@@ -8,6 +8,10 @@ namespace InventoryControl.Application.Services;
 
 public class NfeService
 {
+    private static readonly Regex ReceiptTotalRegex = new(
+        @"(?:VALOR\s+A\s+PAGAR|VALOR\s+TOTAL|TOTAL\s+(?:R\$|A\s+PAGAR|DA\s+(?:NOTA|COMPRA)|DO\s+CUPOM|PAGO))[^0-9]*([0-9][0-9.,]*)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
     public ParsedNfeDto ParseXml(string xmlContent)
     {
         if (string.IsNullOrWhiteSpace(xmlContent))
@@ -148,9 +152,7 @@ public class NfeService
         if (cnpjMatch.Success)
             result.Cnpj = cnpjMatch.Groups[1].Value.Trim();
 
-        var totalMatch = Regex.Match(html,
-            @"(?:Valor a pagar|Valor total|Total R\$|totalNFe)[^>]*R?\$?\s*([0-9\.,]+)",
-            RegexOptions.IgnoreCase);
+        var totalMatch = ReceiptTotalRegex.Match(CleanHtml(html));
         if (totalMatch.Success)
             result.TotalAmount = ParseBrazilianDecimal(totalMatch.Groups[1].Value);
 
@@ -216,11 +218,16 @@ public class NfeService
         foreach (var line in lines)
         {
             var upper = line.ToUpperInvariant();
-            if (upper.Contains("TOTAL") && Regex.IsMatch(upper, @"[0-9]"))
+            // Linhas de contagem como "Qtd. total de itens: 12" não são valores monetários.
+            if (upper.Contains("TOTAL") && Regex.IsMatch(upper, @"\b(?:ITENS?|UNIDADES?|QUANTIDADE|QTD)\b"))
             {
-                var receiptTotal = Regex.Match(upper, @"TOTAL[^0-9]*([0-9\.,]+)", RegexOptions.IgnoreCase);
-                if (receiptTotal.Success)
-                    result.TotalAmount = ParseBrazilianDecimal(receiptTotal.Groups[1].Value);
+                continue;
+            }
+
+            var receiptTotal = ReceiptTotalRegex.Match(upper);
+            if (receiptTotal.Success)
+            {
+                result.TotalAmount = ParseBrazilianDecimal(receiptTotal.Groups[1].Value);
                 continue;
             }
 

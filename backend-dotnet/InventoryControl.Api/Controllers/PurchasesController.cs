@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace InventoryControl.Api.Controllers;
@@ -90,6 +91,8 @@ public class PurchasesController : ControllerBase
     {
         public string? Store_Name { get; set; }
         public string? StoreName { get; set; }
+        [JsonPropertyName("total_amount")]
+        public decimal? InvoiceTotal { get; set; }
         public string? Notes { get; set; }
         public List<CreatePurchaseItemRequest> Items { get; set; } = new();
     }
@@ -279,7 +282,9 @@ public class PurchasesController : ControllerBase
                 _context.StockMovements.Add(movement);
             }
 
-            purchase.TotalAmount = totalAmount;
+            purchase.TotalAmount = dto.InvoiceTotal is > 0
+                ? Math.Round(dto.InvoiceTotal.Value, 2)
+                : totalAmount;
             purchase.TotalItems = totalItems;
             _context.Purchases.Add(purchase);
 
