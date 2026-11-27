@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="AngleSharp" Version="1.9.1" />
     <ProjectReference Include="..\InventoryControl.Domain\InventoryControl.Domain.csproj" />
   </ItemGroup>
 

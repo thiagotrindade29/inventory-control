@@ -614,6 +614,7 @@
 .erp-shell .nfe-key-submit { color: #fff; background: var(--ui-primary); }
 .erp-shell[data-theme='dark'] .nfe-key-submit { color: #17152f; }
 .erp-shell .nfe-country-tag { color: var(--ui-ink); background: var(--ui-soft); }
+.erp-shell .nfe-open-portal { color: var(--ui-ink); background: var(--ui-surface-raised); border-color: var(--ui-border); }
 
 .erp-shell .mobile-bottom-nav {
   border-color: var(--ui-border);

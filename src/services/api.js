@@ -108,6 +108,8 @@ export const api = {
     request('/nfe/parse-xml', { method: 'POST', body: JSON.stringify({ xml }) }),
   parseNfeUrl: (url) =>
     request('/nfe/parse-url', { method: 'POST', body: JSON.stringify({ url }) }),
+  parseNfeKey: (accessKey) =>
+    request('/nfe/parse-key', { method: 'POST', body: JSON.stringify({ accessKey }) }),
   parseNfeText: (text) =>
     request('/nfe/parse-text', { method: 'POST', body: JSON.stringify({ text }) }),
 }

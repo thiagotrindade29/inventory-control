@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using AngleSharp.Dom;
+using AngleSharp.Html.Parser;
 using InventoryControl.Application.DTOs;
 
 namespace InventoryControl.Application.Services;
@@ -9,7 +11,7 @@ namespace InventoryControl.Application.Services;
 public class NfeService
 {
     private static readonly Regex ReceiptTotalRegex = new(
-        @"(?:VALOR\s+A\s+PAGAR|VALOR\s+TOTAL|TOTAL\s+(?:R\$|A\s+PAGAR|DA\s+(?:NOTA|COMPRA)|DO\s+CUPOM|PAGO))[^0-9]*([0-9][0-9.,]*)",
+        @"(?:VALOR\s+A\s+PAGAR|VALOR\s+TOTAL\s+(?:A\s+PAGAR|DA\s+NOTA|DO\s+CUPOM|R\$)|TOTAL\s+(?:R\$|A\s+PAGAR|DA\s+(?:NOTA|COMPRA)|DO\s+CUPOM|PAGO))[^0-9]*([0-9][0-9.,]*)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public ParsedNfeDto ParseXml(string xmlContent)
@@ -18,6 +20,8 @@ public class NfeService
         {
             throw new ArgumentException("O conteúdo XML não pode estar vazio.", nameof(xmlContent));
         }
+        if (xmlContent.Length > 2_000_000)
+            throw new ArgumentException("O arquivo XML ultrapassa o tamanho máximo permitido.", nameof(xmlContent));
 
         var doc = XDocument.Parse(xmlContent);
         XNamespace ns = doc.Root?.GetDefaultNamespace() ?? XNamespace.None;
@@ -127,6 +131,7 @@ public class NfeService
         if (result.TotalAmount == 0 && result.Items.Count > 0)
         {
             result.TotalAmount = result.Items.Sum(i => i.TotalPrice);
+            result.TotalAmountIsEstimated = result.TotalAmount > 0;
         }
 
         result.TotalItems = result.Items.Count;
@@ -136,66 +141,165 @@ public class NfeService
 
     public ParsedNfeDto ParseSefazHtml(string html)
     {
+        const string keyPattern = @"(?<!\d)\d{44}(?!\d)";
+        var document = new HtmlParser().ParseDocument(html);
         var result = new ParsedNfeDto
         {
             Source = "SEFAZ_URL",
-            StoreName = "Supermercado"
+            StoreName = FindStoreName(document) ?? "Supermercado",
+            NfeKey = Regex.Match(html, keyPattern).Value is { Length: 44 } key ? key : null
         };
 
-        var storeMatch = Regex.Match(html,
-            "<(?:div|span|h[1-6])[^>]*(?:class=[\\\"'][^\\\"']*(?:txtTopo|nomeFantasia|txtTit|nome)[^\\\"']*[\\\"']|id=[\\\"']u20[\\\"'])[^>]*>(.*?)</(?:div|span|h[1-6])>",
-            RegexOptions.IgnoreCase | RegexOptions.Singleline);
-        if (storeMatch.Success)
-            result.StoreName = CleanHtml(storeMatch.Groups[1].Value);
-
-        var cnpjMatch = Regex.Match(html, @"CNPJ:\s*([\d.\-/]+)", RegexOptions.IgnoreCase);
+        var cnpjMatch = Regex.Match(document.Body?.TextContent ?? string.Empty, @"CNPJ\s*:?\s*([\d.\-/]+)", RegexOptions.IgnoreCase);
         if (cnpjMatch.Success)
             result.Cnpj = cnpjMatch.Groups[1].Value.Trim();
 
-        var totalMatch = ReceiptTotalRegex.Match(CleanHtml(html));
-        if (totalMatch.Success)
-            result.TotalAmount = ParseBrazilianDecimal(totalMatch.Groups[1].Value);
+        result.TotalAmount = ParseExplicitInvoiceTotal(document);
 
-        var rows = Regex.Matches(html, "<tr[^>]*id=[\\\"']Item[^\\\"']*[\\\"'][^>]*>(.*?)</tr>",
-            RegexOptions.IgnoreCase | RegexOptions.Singleline);
-
-        foreach (Match row in rows)
+        // Modelo de página SEFAZ mais comum (#tabResult / tr#ItemNNN).
+        var sefazRows = document.QuerySelectorAll("#tabResult tr, tr[id^='Item']");
+        foreach (var row in sefazRows)
         {
-            var rowHtml = row.Groups[1].Value;
-            var name = ExtractClassText(rowHtml, "txtTit");
-            var code = ExtractClassText(rowHtml, "RCod");
-            var quantityText = ExtractClassText(rowHtml, "Rqtd");
-            var unit = ExtractClassText(rowHtml, "RUN");
-            var unitPriceText = ExtractClassText(rowHtml, "RvlUnit");
-            var totalPriceText = ExtractClassText(rowHtml, "valor") ?? ExtractClassText(rowHtml, "Rtotal");
+            var name = NormalizeWhitespace(row.QuerySelector(".txtTit")?.TextContent);
+            if (string.IsNullOrWhiteSpace(name)) continue;
 
-            var quantity = quantityText == null ? 1m : ParseBrazilianDecimal(quantityText);
-            if (quantity <= 0) quantity = 1m;
-            var unitPrice = unitPriceText == null ? 0m : ParseBrazilianDecimal(unitPriceText);
-            var totalPrice = totalPriceText == null ? quantity * unitPrice : ParseBrazilianDecimal(totalPriceText);
-            var description = name ?? $"Item {result.Items.Count + 1}";
+            var rowText = NormalizeWhitespace(row.TextContent);
+            var code = Regex.Match(rowText, @"C[oó]digo\s*:\s*([^\s)]+)", RegexOptions.IgnoreCase).Groups[1].Value;
+            var quantityMatch = Regex.Match(rowText, @"Qtde\.?\s*:?\s*([0-9.,]+)", RegexOptions.IgnoreCase);
+            var unitMatch = Regex.Match(rowText, @"\b(?:UN|Unid|Unidade)\.?\s*:?\s*([A-Za-zÀ-ÿ]{1,6})", RegexOptions.IgnoreCase);
+            var priceMatch = Regex.Match(rowText, @"Vl\.?\s*Unit\.?\s*:?\s*(?:R\$\s*)?([0-9.,]+)", RegexOptions.IgnoreCase);
+            var totalText = FirstText(row, ".valor", ".Rtotal", "[class*='totalItem']");
+            var quantity = quantityMatch.Success ? ParseBrazilianDecimal(quantityMatch.Groups[1].Value) : 1m;
+            var unitPrice = priceMatch.Success ? ParseBrazilianDecimal(priceMatch.Groups[1].Value) : 0m;
+            var totalPrice = ParseBrazilianDecimal(totalText ?? string.Empty);
+            if (totalPrice <= 0 && quantity > 0 && unitPrice > 0)
+                totalPrice = Math.Round(quantity * unitPrice, 2);
 
             result.Items.Add(new ParsedNfeItemDto
             {
                 Index = result.Items.Count + 1,
-                Description = description,
-                Code = code,
-                Barcode = code != null && code.Length >= 8 ? code : null,
-                Quantity = quantity,
+                Description = name,
+                Code = string.IsNullOrWhiteSpace(code) ? null : code,
+                Barcode = code.Length >= 8 ? code : null,
+                Quantity = quantity > 0 ? quantity : 1m,
                 UnitPrice = unitPrice,
                 TotalPrice = totalPrice,
-                Unit = string.Equals(unit, "kg", StringComparison.OrdinalIgnoreCase) ? "kg" : "un",
-                SuggestedCategory = GuessCategory(description)
+                Unit = NormalizeUnit(unitMatch.Groups[1].Value),
+                SuggestedCategory = GuessCategory(name)
             });
         }
 
+        // Alguns estados publicam tabelas com títulos/colunas diferentes. Em vez
+        // de depender do HTML exato, localiza a tabela pelos cabeçalhos semânticos.
+        if (result.Items.Count == 0)
+            ParseSemanticTables(document, result);
+
         if (result.TotalAmount <= 0 && result.Items.Count > 0)
-            result.TotalAmount = result.Items.Sum(i => i.TotalPrice);
+        {
+            result.TotalAmount = Math.Round(result.Items.Sum(item => item.TotalPrice), 2);
+            result.TotalAmountIsEstimated = result.TotalAmount > 0;
+        }
 
         result.TotalAmount = Math.Round(result.TotalAmount, 2);
         result.TotalItems = result.Items.Count;
         return result;
     }
+
+    private static string? FindStoreName(IDocument document)
+    {
+        foreach (var element in document.QuerySelectorAll("#u20, .txtTopo, [id*='Razao'], [id*='Emitente'], [id*='NomeEmitente'], .nomeFantasia, h1, h2"))
+        {
+            var text = NormalizeWhitespace(element.TextContent);
+            if (text.Length >= 3 && !Regex.IsMatch(text, @"documento auxiliar|danfe|consulta p[uú]blica|^nfc-e|^nf-e", RegexOptions.IgnoreCase))
+                return text;
+        }
+        return null;
+    }
+
+    private static decimal ParseExplicitInvoiceTotal(IDocument document)
+    {
+        var totalElement = document.QuerySelector("#totalNota, #totalNfce, [id*='totalNota'], [class*='totalNota'], [id*='totalNfce']");
+        if (totalElement is not null)
+        {
+            var parsed = ParseBrazilianDecimal(totalElement.TextContent);
+            if (parsed > 0) return parsed;
+        }
+
+        var bodyText = NormalizeWhitespace(document.Body?.TextContent);
+        var explicitLabel = Regex.Match(bodyText,
+            @"(?:VALOR\s+A\s+PAGAR|VALOR\s+TOTAL\s+A\s+PAGAR|VALOR\s+TOTAL\s+DA\s+NOTA|TOTAL\s+DA\s+NOTA|TOTAL\s+DO\s+CUPOM|TOTAL\s+DA\s+COMPRA)\s*:?[\sR$]*([0-9][0-9.]*,[0-9]{2})",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return explicitLabel.Success ? ParseBrazilianDecimal(explicitLabel.Groups[1].Value) : 0m;
+    }
+
+    private void ParseSemanticTables(IDocument document, ParsedNfeDto result)
+    {
+        foreach (var table in document.QuerySelectorAll("table"))
+        {
+            var header = table.QuerySelector("thead tr") ?? table.QuerySelector("tr");
+            if (header is null) continue;
+            var headings = header.QuerySelectorAll("th, td").Select(cell => NormalizeWhitespace(cell.TextContent).ToLowerInvariant()).ToArray();
+            if (headings.Length < 3 || !headings.Any(text => text.Contains("descri") || text.Contains("produto") || text.Contains("mercadoria")))
+                continue;
+
+            IEnumerable<IElement> rows = table.QuerySelectorAll("tbody tr");
+            if (!rows.Any()) rows = table.QuerySelectorAll("tr").Skip(1);
+            var descriptionIndex = FindHeading(headings, "descri", "produto", "mercadoria");
+            var codeIndex = FindHeading(headings, "cód", "cod", "ean");
+            var quantityIndex = FindHeading(headings, "qtd", "quant");
+            var unitIndex = FindHeading(headings, "unid", "un.", "unidade");
+            var unitPriceIndex = FindHeading(headings, "unit", "vl. un", "valor un");
+            var itemTotalIndex = FindHeading(headings, "total");
+
+            foreach (var row in rows)
+            {
+                var cells = row.QuerySelectorAll("th, td").Select(cell => NormalizeWhitespace(cell.TextContent)).ToArray();
+                if (cells.Length < 3) continue;
+                var description = CellAt(cells, descriptionIndex);
+                if (string.IsNullOrWhiteSpace(description))
+                    description = cells.FirstOrDefault(value => value.Length >= 3 && value.Any(char.IsLetter));
+                if (string.IsNullOrWhiteSpace(description) || Regex.IsMatch(description, @"^(?:sub)?total\b", RegexOptions.IgnoreCase)) continue;
+
+                var code = CellAt(cells, codeIndex);
+                var quantity = ParseBrazilianDecimal(CellAt(cells, quantityIndex));
+                var unitPrice = ParseBrazilianDecimal(CellAt(cells, unitPriceIndex));
+                var totalPrice = ParseBrazilianDecimal(CellAt(cells, itemTotalIndex));
+                var effectiveQuantity = quantity > 0 ? quantity : 1m;
+                if (unitPrice <= 0 && totalPrice > 0) unitPrice = Math.Round(totalPrice / effectiveQuantity, 4);
+                if (totalPrice <= 0 && unitPrice > 0) totalPrice = Math.Round(unitPrice * effectiveQuantity, 2);
+
+                result.Items.Add(new ParsedNfeItemDto
+                {
+                    Index = result.Items.Count + 1,
+                    Description = description,
+                    Code = string.IsNullOrWhiteSpace(code) ? null : code,
+                    Barcode = code.Length >= 8 ? code : null,
+                    Quantity = quantity > 0 ? quantity : 1m,
+                    UnitPrice = unitPrice,
+                    TotalPrice = totalPrice,
+                    Unit = NormalizeUnit(CellAt(cells, unitIndex)),
+                    SuggestedCategory = GuessCategory(description)
+                });
+            }
+
+            if (result.Items.Count > 0) return;
+        }
+    }
+
+    private static int FindHeading(string[] headings, params string[] candidates) =>
+        Array.FindIndex(headings, heading => candidates.Any(candidate => heading.Contains(candidate, StringComparison.OrdinalIgnoreCase)));
+
+    private static string CellAt(string[] cells, int index) => index >= 0 && index < cells.Length ? cells[index] : string.Empty;
+
+    private static string? FirstText(IElement element, params string[] selectors) =>
+        selectors.Select(selector => element.QuerySelector(selector)?.TextContent)
+            .Select(NormalizeWhitespace)
+            .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text));
+
+    private static string NormalizeWhitespace(string? value) => Regex.Replace(value ?? string.Empty, @"\s+", " ").Trim();
+
+    private static string NormalizeUnit(string? unit) =>
+        string.Equals(unit?.Trim(), "kg", StringComparison.OrdinalIgnoreCase) ? "kg" : "un";
 
     public ParsedNfeDto ParseReceiptText(string text)
     {
@@ -305,7 +409,10 @@ public class NfeService
         }
 
         if (result.TotalAmount <= 0 && result.Items.Count > 0)
+        {
             result.TotalAmount = result.Items.Sum(i => i.TotalPrice);
+            result.TotalAmountIsEstimated = result.TotalAmount > 0;
+        }
 
         result.TotalAmount = Math.Round(result.TotalAmount, 2);
         result.TotalItems = result.Items.Count;

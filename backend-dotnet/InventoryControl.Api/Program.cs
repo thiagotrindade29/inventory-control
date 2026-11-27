@@ -1,4 +1,5 @@
 using InventoryControl.Infrastructure.Data;
+using InventoryControl.Api;
 using InventoryControl.Api.Controllers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
@@ -102,7 +103,8 @@ builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
 
 // Registrar Serviços da Aplicação (Injeção de Dependência)
 builder.Services.AddScoped<InventoryControl.Application.Services.NfeService>();
-builder.Services.AddHttpClient();
+builder.Services.AddHttpClient("NfeSefaz")
+    .ConfigurePrimaryHttpMessageHandler(NfePortalHttpHandler.Create);
 
 // 2. Controladores e JSON Serialization (preserva exatamente o nome das propriedades)
 builder.Services.AddControllers()

@@ -85,6 +85,18 @@ public class ParsedNfeDto
     [JsonPropertyName("totalItems")]
     public int TotalItems { get; set; }
 
+    [JsonPropertyName("totalAmountIsEstimated")]
+    public bool TotalAmountIsEstimated { get; set; }
+
+    [JsonPropertyName("requiresUserAction")]
+    public bool RequiresUserAction { get; set; }
+
+    [JsonPropertyName("userMessage")]
+    public string? UserMessage { get; set; }
+
+    [JsonPropertyName("portalUrl")]
+    public string? PortalUrl { get; set; }
+
     [JsonPropertyName("items")]
     public List<ParsedNfeItemDto> Items { get; set; } = new();
 }
@@ -105,4 +117,10 @@ public class ParseUrlRequestDto
 {
     [JsonPropertyName("url")]
     public string Url { get; set; } = string.Empty;
+}
+
+public class ParseKeyRequestDto
+{
+    [JsonPropertyName("accessKey")]
+    public string AccessKey { get; set; } = string.Empty;
 }

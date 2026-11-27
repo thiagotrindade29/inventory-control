@@ -52,6 +52,7 @@ export default function NfeImportModal({
   const [loading, setLoading] = useState(false)
   const [loadingProgress, setLoadingProgress] = useState('')
   const [error, setError] = useState('')
+  const [portalUrl, setPortalUrl] = useState('')
   const [accessKeyInput, setAccessKeyInput] = useState('')
   const [qrLookupUrl, setQrLookupUrl] = useState('')
   const [scannerOpen, setScannerOpen] = useState(false)
@@ -76,6 +77,7 @@ export default function NfeImportModal({
       setAccessKeyInput(input.replace(/\D/g, '').slice(0, 44))
     }
     setError('')
+    setPortalUrl('')
   }
 
   function friendlyImportError(err, fallback) {
@@ -83,6 +85,19 @@ export default function NfeImportModal({
     if (err?.status === 502) return 'O portal da SEFAZ está indisponível no momento. Tente novamente mais tarde.'
     if (err?.status >= 500) return 'Não conseguimos consultar a nota agora. Tente novamente em alguns instantes.'
     return err?.message || fallback
+  }
+
+  function handleParsedResponse(data, sourceLabel, fallback) {
+    if (data?.requiresUserAction || !Array.isArray(data?.items) || data.items.length === 0) {
+      setPortalUrl(data?.portalUrl || data?.url || '')
+      setError(data?.userMessage || fallback)
+      return false
+    }
+
+    setPortalUrl('')
+    setError('')
+    populateParsedData(data, sourceLabel)
+    return true
   }
 
   async function handleAccessKeySubmit() {
@@ -96,7 +111,19 @@ export default function NfeImportModal({
       return
     }
 
-    setError('A consulta direta pela chave ainda não está disponível. Para importar os produtos agora, leia o QR Code, tire uma foto nítida do cupom ou selecione o XML da nota.')
+    setError('')
+    setLoading(true)
+    setLoadingProgress('Validando a chave e identificando o portal da SEFAZ...')
+    try {
+      const result = await api.parseNfeKey(accessKeyInput)
+      handleParsedResponse(result, 'Chave de acesso', 'Não encontramos produtos nesta consulta. Use o QR Code, uma foto ou o XML da nota.')
+    } catch (err) {
+      setPortalUrl(err.data?.portalUrl || '')
+      setError(friendlyImportError(err, 'Não conseguimos validar essa chave. Confira os 44 números impressos no cupom.'))
+    } finally {
+      setLoading(false)
+      setLoadingProgress('')
+    }
   }
 
   async function handlePasteAccessKey() {
@@ -120,8 +147,21 @@ export default function NfeImportModal({
       return
     }
 
-    handleAccessKeyChange(scannedValue)
-    setError('Esse QR Code não contém o link da nota. Tente fotografar o cupom ou importar o XML.')
+    const key = scannedValue.replace(/\D/g, '')
+    handleAccessKeyChange(key)
+    if (key.length === 44) {
+      setLoading(true)
+      setLoadingProgress('Validando a chave da nota...')
+      void api.parseNfeKey(key)
+        .then((result) => handleParsedResponse(result, 'QR Code da nota', 'Não encontramos produtos nesta consulta.'))
+        .catch((err) => setError(friendlyImportError(err, 'Esse QR Code não parece ser de uma nota fiscal válida.')))
+        .finally(() => {
+          setLoading(false)
+          setLoadingProgress('')
+        })
+      return
+    }
+    setError('Esse QR Code não contém um link ou uma chave de nota reconhecida. Tente fotografar o cupom ou importar o XML.')
   }
 
   // 1. Processar Foto / Print (Dual: QR Code Detector + OCR)
@@ -151,9 +191,11 @@ export default function NfeImportModal({
         setLoadingProgress('⚡ QR Code identificado! Consultando dados oficiais da SEFAZ...')
         try {
           const sefazResult = await api.parseNfeUrl(qrContent)
-          populateParsedData(sefazResult, 'QR Code da SEFAZ')
-          setLoading(false)
-          return
+          if (handleParsedResponse(sefazResult, 'QR Code da SEFAZ', 'A página não trouxe os produtos.')) {
+            setLoading(false)
+            return
+          }
+          qrLookupMessage = sefazResult.userMessage || 'O QR Code foi lido, mas a SEFAZ não liberou os produtos automaticamente.'
         } catch {
           qrLookupMessage = 'O QR Code foi lido, mas o portal da SEFAZ não retornou os dados da nota.'
         }
@@ -177,7 +219,7 @@ export default function NfeImportModal({
 
       setLoadingProgress('Estruturando itens e valores do cupom...')
       const textResult = await api.parseNfeText(text)
-      populateParsedData(textResult, 'Foto / OCR')
+      handleParsedResponse(textResult, 'Foto / OCR', 'Não identificamos produtos na foto. Tente outra imagem mais nítida ou importe o XML.')
     } catch (err) {
       const processingError = friendlyImportError(err, 'Não foi possível processar a imagem. Confira se o cupom está nítido e tente novamente.')
       setError([qrLookupMessage, processingError].filter(Boolean).join(' '))
@@ -201,7 +243,7 @@ export default function NfeImportModal({
 
     try {
       const result = await api.parseNfeUrl(url.trim())
-      populateParsedData(result, 'Link SEFAZ')
+      handleParsedResponse(result, 'Link SEFAZ', 'Não encontramos produtos nessa página. Tente usar o XML ou uma foto do cupom.')
     } catch (err) {
       setError(friendlyImportError(err, 'Não conseguimos ler essa nota. Confira o QR Code ou tente uma foto do cupom.'))
     } finally {
@@ -220,7 +262,7 @@ export default function NfeImportModal({
     try {
       const xmlText = await file.text()
       const result = await api.parseNfeXml(xmlText)
-      populateParsedData(result, 'Arquivo XML')
+      handleParsedResponse(result, 'Arquivo XML', 'O XML não contém uma lista de produtos reconhecível. Confira se selecionou a nota completa.')
     } catch (err) {
       setError(friendlyImportError(err, 'Não foi possível ler o arquivo XML. Confira se selecionou o arquivo correto.'))
     } finally {
@@ -374,7 +416,16 @@ export default function NfeImportModal({
         </div>
 
         <div className="modal-body">
-          {error && <div className="form-error mb-4">{error}</div>}
+          {error && (
+            <div className="nfe-import-feedback mb-4">
+              <div className="form-error" role="alert">{error}</div>
+              {portalUrl && (
+                <a className="nfe-open-portal" href={portalUrl} target="_blank" rel="noreferrer">
+                  Abrir consulta oficial da SEFAZ ↗
+                </a>
+              )}
+            </div>
+          )}
 
           {/* Fluxo simples para importar uma nota */}
           {!parsedData ? (
@@ -620,6 +671,9 @@ export default function NfeImportModal({
                         Total identificado na NFC-e: R$ {invoiceTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         {hasPriceEdits ? ' (o valor salvo seguirá os itens alterados)' : ''}
                       </span>
+                    )}
+                    {parsedData.totalAmountIsEstimated && (
+                      <span className="nfe-total-estimated">O total foi estimado pela soma dos itens. Confira com o valor impresso no cupom.</span>
                     )}
                     {invoiceTotal > 0 && !hasPriceEdits && Math.abs(invoiceTotal - computedTotal) >= 0.01 && (
                       <span className="text-muted">

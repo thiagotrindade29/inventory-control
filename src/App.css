@@ -3476,6 +3476,28 @@
   line-height: 1.5;
 }
 
+.nfe-import-feedback {
+  display: grid;
+  gap: 10px;
+}
+
+.nfe-open-portal {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 8px 14px;
+  border: 1px solid #e5d3c1;
+  border-radius: 12px;
+  color: #292747;
+  background: #fffcf8;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.nfe-open-portal:hover { border-color: #8882ce; }
+.nfe-total-estimated { font-weight: 600; }
+
 .sr-only {
   position: absolute;
   width: 1px;
