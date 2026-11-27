@@ -471,16 +471,9 @@ export default function MarketModeView({
             <span className="empty-cart-icon">🛒</span>
             <h3>Seu carrinho de compras está vazio</h3>
             <p>
-              Use a barra de pesquisa ou clique em <strong>Escanear com Câmera</strong> para bipar produtos na prateleira, ou carregue os itens que estão acabando em casa.
+              Pesquise os produtos ou use o leitor na barra acima. Você também pode carregar os itens que estão acabando em casa.
             </p>
             <div className="empty-cart-actions">
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => setScannerOpen(true)}
-              >
-                📷 Abrir Câmera do Celular
-              </button>
               {lowStockProducts.length > 0 && (
                 <button
                   type="button"

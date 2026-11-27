@@ -1,27 +1,27 @@
 :root {
-  /* Design System - Padrão Corporativo Moderno (Estilo Renesis Tech / Modern SaaS) */
-  --bg-page: #f3f6fb;
+  /* Tema principal: Indigo Noturno 60%, Pêssego Claro 30%, Ciano Elétrico 10%. */
+  --bg-page: #fff7f0;
   --bg-surface: #ffffff;
-  --bg-surface-elevated: #ffffff;
+  --bg-surface-elevated: #fffdfb;
 
-  --bg-sidebar: #0f172a;
-  --bg-sidebar-hover: #1e293b;
-  --bg-sidebar-active: #2563eb;
+  --bg-sidebar: #29264f;
+  --bg-sidebar-hover: #393566;
+  --bg-sidebar-active: #464176;
 
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
-  --text-dim: #94a3b8;
+  --text-primary: #29264f;
+  --text-secondary: #625e78;
+  --text-muted: #817c91;
+  --text-dim: #a7a2b2;
 
-  --border: #e2e8f0;
-  --border-focus: #3b82f6;
+  --border: #eadfd5;
+  --border-focus: #00bcd4;
 
   /* Cores de Acento */
-  --primary: #6336bd;
-  --primary-hover: #8e6dd1;
-  --primary-glow: rgba(99, 54, 189, 0.2);
+  --primary: #29264f;
+  --primary-hover: #393566;
+  --primary-glow: rgba(41, 38, 79, 0.16);
 
-  --accent-cyan: #06b6d4;
+  --accent-cyan: #00bcd4;
   --accent-emerald: #10b981;
   --accent-rose: #f43f5e;
   --accent-amber: #f59e0b;
@@ -30,9 +30,9 @@
   --warning: #f59e0b;
   --danger: #ef4444;
 
-  --shadow-sm: 0 1px 3px rgba(99, 54, 189, 0.2);
-  --shadow-md: 0 4px 16px -2px rgba(99, 54, 189, 0.08);
-  --shadow-lg: 0 12px 28px -4px rgba(99, 54, 189, 0.12);
+  --shadow-sm: 0 1px 3px rgba(41, 38, 79, 0.1);
+  --shadow-md: 0 4px 16px -2px rgba(41, 38, 79, 0.08);
+  --shadow-lg: 0 12px 28px -4px rgba(41, 38, 79, 0.12);
 
   --radius-sm: 8px;
   --radius-md: 10px;

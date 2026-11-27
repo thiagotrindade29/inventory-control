@@ -72,6 +72,8 @@ export default function Sidebar({
   onOpenNfeModal,
   authUser,
   onLogout,
+  theme,
+  onToggleTheme,
 }) {
   const [moreOpen, setMoreOpen] = useState(false)
   const primaryItems = NAV_ITEMS.slice(0, 4)
@@ -95,6 +97,16 @@ export default function Sidebar({
           <strong>AstroGestão</strong>
           <span>Estoque e finanças</span>
         </div>
+        <button
+          type="button"
+          className="theme-toggle"
+          onClick={onToggleTheme}
+          aria-label={theme === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'}
+          title={theme === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'}
+        >
+          <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
+          <span className="theme-toggle-label">{theme === 'dark' ? 'Claro' : 'Escuro'}</span>
+        </button>
       </div>
 
       <nav className="sidebar-nav" aria-label="Menu principal">

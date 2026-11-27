@@ -1,6 +1,8 @@
-import { useRef, useState } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
 import jsQR from 'jsqr'
 import { api } from '../services/api.js'
+
+const BarcodeScannerModal = lazy(() => import('./BarcodeScannerModal.jsx'))
 
 async function inspectReceiptImage(image) {
   const maxDimension = 2400
@@ -47,10 +49,12 @@ export default function NfeImportModal({
   onClose,
   onImportSuccess,
 }) {
-  const [activeTab, setActiveTab] = useState('photo') // 'photo' | 'url' | 'xml' | 'text'
   const [loading, setLoading] = useState(false)
   const [loadingProgress, setLoadingProgress] = useState('')
   const [error, setError] = useState('')
+  const [accessKeyInput, setAccessKeyInput] = useState('')
+  const [qrLookupUrl, setQrLookupUrl] = useState('')
+  const [scannerOpen, setScannerOpen] = useState(false)
 
   // Dados extraídos e prontos para conferência
   const [parsedData, setParsedData] = useState(null)
@@ -61,6 +65,64 @@ export default function NfeImportModal({
 
   const fileInputRef = useRef(null)
   const xmlInputRef = useRef(null)
+
+  function handleAccessKeyChange(value) {
+    const input = value.trim()
+    if (/^https?:\/\//i.test(input)) {
+      setQrLookupUrl(input)
+      setAccessKeyInput(input.match(/(?<!\d)\d{44}(?!\d)/)?.[0] || '')
+    } else {
+      setQrLookupUrl('')
+      setAccessKeyInput(input.replace(/\D/g, '').slice(0, 44))
+    }
+    setError('')
+  }
+
+  function friendlyImportError(err, fallback) {
+    if (err?.status === 504) return 'A consulta demorou mais que o esperado. Tente novamente ou use o XML da nota.'
+    if (err?.status === 502) return 'O portal da SEFAZ está indisponível no momento. Tente novamente mais tarde.'
+    if (err?.status >= 500) return 'Não conseguimos consultar a nota agora. Tente novamente em alguns instantes.'
+    return err?.message || fallback
+  }
+
+  async function handleAccessKeySubmit() {
+    if (qrLookupUrl) {
+      await handleUrlSubmit(qrLookupUrl)
+      return
+    }
+
+    if (accessKeyInput.length !== 44) {
+      setError(`A chave de acesso precisa ter 44 números. Você informou ${accessKeyInput.length}.`)
+      return
+    }
+
+    setError('A consulta direta pela chave ainda não está disponível. Para importar os produtos agora, leia o QR Code, tire uma foto nítida do cupom ou selecione o XML da nota.')
+  }
+
+  async function handlePasteAccessKey() {
+    try {
+      const clipboardText = await navigator.clipboard.readText()
+      if (!clipboardText.trim()) {
+        setError('A área de transferência está vazia. Copie a chave e tente novamente.')
+        return
+      }
+      handleAccessKeyChange(clipboardText)
+    } catch {
+      setError('Não foi possível acessar a área de transferência. Cole a chave diretamente no campo.')
+    }
+  }
+
+  function handleQrScan(value) {
+    setScannerOpen(false)
+    const scannedValue = String(value || '').trim()
+    if (/^https?:\/\//i.test(scannedValue)) {
+      void handleUrlSubmit(scannedValue)
+      return
+    }
+
+    handleAccessKeyChange(scannedValue)
+    setError('Esse QR Code não contém o link da nota. Tente fotografar o cupom ou importar o XML.')
+  }
 
   // 1. Processar Foto / Print (Dual: QR Code Detector + OCR)
   async function handleImageFile(file) {
@@ -117,7 +179,7 @@ export default function NfeImportModal({
       const textResult = await api.parseNfeText(text)
       populateParsedData(textResult, 'Foto / OCR')
     } catch (err) {
-      const processingError = err.message || 'Erro ao processar imagem do cupom.'
+      const processingError = friendlyImportError(err, 'Não foi possível processar a imagem. Confira se o cupom está nítido e tente novamente.')
       setError([qrLookupMessage, processingError].filter(Boolean).join(' '))
     } finally {
       if (imageUrl) URL.revokeObjectURL(imageUrl)
@@ -141,7 +203,7 @@ export default function NfeImportModal({
       const result = await api.parseNfeUrl(url.trim())
       populateParsedData(result, 'Link SEFAZ')
     } catch (err) {
-      setError(err.message || 'Erro ao consultar a SEFAZ. Verifique o link ou tente tirar uma foto do cupom.')
+      setError(friendlyImportError(err, 'Não conseguimos ler essa nota. Confira o QR Code ou tente uma foto do cupom.'))
     } finally {
       setLoading(false)
       setLoadingProgress('')
@@ -160,29 +222,7 @@ export default function NfeImportModal({
       const result = await api.parseNfeXml(xmlText)
       populateParsedData(result, 'Arquivo XML')
     } catch (err) {
-      setError(err.message || 'Erro ao ler arquivo XML da NF-e.')
-    } finally {
-      setLoading(false)
-      setLoadingProgress('')
-    }
-  }
-
-  // 4. Processar Texto Colado
-  async function handleTextSubmit(text) {
-    if (!text || !text.trim()) {
-      setError('Cole o texto do cupom fiscal.')
-      return
-    }
-
-    setError('')
-    setLoading(true)
-    setLoadingProgress('Identificando produtos e valores...')
-
-    try {
-      const result = await api.parseNfeText(text.trim())
-      populateParsedData(result, 'Texto Colado')
-    } catch (err) {
-      setError(err.message || 'Erro ao interpretar o texto do cupom.')
+      setError(friendlyImportError(err, 'Não foi possível ler o arquivo XML. Confira se selecionou o arquivo correto.'))
     } finally {
       setLoading(false)
       setLoadingProgress('')
@@ -320,12 +360,12 @@ export default function NfeImportModal({
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true">
-      <div className="modal-card modal-xl nfe-modal">
+      <div className="modal-card modal-xl nfe-modal nfe-modal--simple">
         <div className="modal-header">
           <div>
-            <h2>🧾 Importador de NF-e & Cupons Fiscais</h2>
+            <h2>Importar Nota Fiscal</h2>
             <p>
-              Importe itens de compras direto para o estoque via foto do cupom, link do QR Code da SEFAZ ou arquivo XML.
+              Traga os produtos da nota para o estoque e confira os dados antes de salvar.
             </p>
           </div>
           <button type="button" className="btn-close" onClick={onClose} aria-label="Fechar">
@@ -336,186 +376,88 @@ export default function NfeImportModal({
         <div className="modal-body">
           {error && <div className="form-error mb-4">{error}</div>}
 
-          {/* Se ainda não processou uma nota, exibe as opções de importação */}
+          {/* Fluxo simples para importar uma nota */}
           {!parsedData ? (
-            <div className="nfe-tabs-container">
-              <div className="nfe-nav-tabs">
-                <button
-                  type="button"
-                  className={`nfe-tab-btn ${activeTab === 'photo' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('photo')}
-                >
-                  📸 Foto / Print do Cupom
+            <div className="nfe-import-simple">
+              <section className="nfe-access-card" aria-labelledby="nfe-access-title">
+                <div className="nfe-access-heading">
+                  <span className="nfe-access-icon" aria-hidden="true">▤</span>
+                  <div>
+                    <h3 id="nfe-access-title">Chave de acesso da nota</h3>
+                    <p>Digite os 44 números impressos perto do código de barras do cupom.</p>
+                  </div>
+                </div>
+
+                <div className="nfe-key-input-wrap">
+                  <input
+                    id="nfe-access-key"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={44}
+                    value={accessKeyInput}
+                    onChange={(event) => handleAccessKeyChange(event.target.value)}
+                    onPaste={(event) => {
+                      const pasted = event.clipboardData.getData('text')
+                      if (pasted) {
+                        event.preventDefault()
+                        handleAccessKeyChange(pasted)
+                      }
+                    }}
+                    placeholder="Chave de acesso (44 números)"
+                    aria-label="Chave de acesso da nota, 44 números"
+                    disabled={loading}
+                  />
+                  <button type="button" onClick={handlePasteAccessKey} aria-label="Colar chave da área de transferência" disabled={loading}>▣</button>
+                </div>
+
+                <div className="nfe-key-progress" aria-hidden="true"><span style={{ width: `${(accessKeyInput.length / 44) * 100}%` }} /></div>
+                <div className="nfe-key-meta">
+                  <span>{accessKeyInput.length} de 44 números</span>
+                  <span className="nfe-country-tag">● BR</span>
+                </div>
+
+                <button type="button" className="nfe-key-submit" onClick={handleAccessKeySubmit} disabled={loading}>
+                  {loading ? 'Buscando nota…' : '⌕  Buscar produtos da nota'}
                 </button>
-                <button
-                  type="button"
-                  className={`nfe-tab-btn ${activeTab === 'url' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('url')}
-                >
-                  🔗 Link do QR Code (SEFAZ)
-                </button>
-                <button
-                  type="button"
-                  className={`nfe-tab-btn ${activeTab === 'xml' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('xml')}
-                >
-                  📄 Arquivo XML da NF-e
-                </button>
-                <button
-                  type="button"
-                  className={`nfe-tab-btn ${activeTab === 'text' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('text')}
-                >
-                  📝 Colar Texto do Cupom
-                </button>
+              </section>
+
+              <div className="nfe-alternatives">
+                <div className="nfe-alternatives-label"><span>ou use uma alternativa</span></div>
+                <div className="nfe-alternative-actions">
+                  <button type="button" className="nfe-secondary-button nfe-secondary-button--accent" onClick={() => setScannerOpen(true)} disabled={loading}>▦ <span>Ler QR Code</span></button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="sr-only"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      if (file) void handleImageFile(file)
+                      event.target.value = ''
+                    }}
+                  />
+                  <button type="button" className="nfe-secondary-button" onClick={() => fileInputRef.current?.click()} disabled={loading}>▣ <span>Foto do cupom</span></button>
+                </div>
+                <input
+                  ref={xmlInputRef}
+                  type="file"
+                  accept=".xml,text/xml,application/xml"
+                  className="sr-only"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    if (file) void handleXmlFile(file)
+                    event.target.value = ''
+                  }}
+                />
+                <button type="button" className="nfe-xml-link" onClick={() => xmlInputRef.current?.click()} disabled={loading}>⇧ <span>Tenho o arquivo XML da nota</span></button>
               </div>
 
-              <div className="nfe-tab-content">
-                {/* ABA 1: Foto / Print */}
-                {activeTab === 'photo' && (
-                  <div className="nfe-dropzone-box">
-                    <div className="dropzone-icon">📷</div>
-                    <h3>Tire uma Foto ou Selecione o Print do Cupom Fiscal</h3>
-                    <p>
-                      O sistema detectará automaticamente se há um <strong>QR Code da SEFAZ</strong> na foto para buscar os dados eletrônicos oficiais.
-                      Se não houver QR Code visível, faremos a <strong>leitura ótica inteligente (OCR)</strong> dos itens impressos!
-                    </p>
-
-                    <input
-                      type="file"
-                      ref={fileInputRef}
-                      accept="image/*"
-                      capture="environment"
-                      style={{ display: 'none' }}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0]
-                        if (file) handleImageFile(file)
-                      }}
-                    />
-
-                    <div className="dropzone-actions">
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-lg"
-                        disabled={loading}
-                        onClick={() => fileInputRef.current?.click()}
-                      >
-                        {loading ? 'Processando imagem...' : 'Escolher Imagem / Tirar Foto 📸'}
-                      </button>
-                    </div>
-
-                    <small className="text-muted mt-3">
-                      Dica: Centralize bem os itens do cupom fiscal ou a área do QR Code para melhor leitura.
-                    </small>
-                  </div>
-                )}
-
-                {/* ABA 2: Link do QR Code */}
-                {activeTab === 'url' && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      const input = e.target.elements.sefazUrl.value
-                      handleUrlSubmit(input)
-                    }}
-                    className="nfe-url-box"
-                  >
-                    <div className="url-icon">⚡</div>
-                    <h3>Cole o Link do QR Code da NFC-e</h3>
-                    <p>
-                      Ao apontar a câmera do celular para o QR Code da nota fiscal, copie o link que o navegador abre e cole abaixo.
-                    </p>
-
-                    <div className="url-input-group">
-                      <input
-                        type="url"
-                        name="sefazUrl"
-                        className="input-field"
-                        placeholder="Ex: https://www.nfce.fazenda.sp.gov.br/... ou http://nfce.fazenda.mg.gov.br/..."
-                        required
-                        disabled={loading}
-                      />
-                      <button
-                        type="submit"
-                        className="btn btn-primary"
-                        disabled={loading}
-                      >
-                        {loading ? 'Consultando...' : 'Consultar SEFAZ 🔍'}
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {/* ABA 3: Arquivo XML */}
-                {activeTab === 'xml' && (
-                  <div className="nfe-dropzone-box">
-                    <div className="dropzone-icon">📄</div>
-                    <h3>Importar Arquivo XML da NF-e / NFC-e</h3>
-                    <p>
-                      Se você baixou o arquivo <code>.xml</code> da nota fiscal no portal da fazenda ou recebeu por e-mail, selecione-o aqui para importação instantânea com 100% de precisão.
-                    </p>
-
-                    <input
-                      type="file"
-                      ref={xmlInputRef}
-                      accept=".xml,text/xml"
-                      style={{ display: 'none' }}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0]
-                        if (file) handleXmlFile(file)
-                      }}
-                    />
-
-                    <div className="dropzone-actions">
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-lg"
-                        disabled={loading}
-                        onClick={() => xmlInputRef.current?.click()}
-                      >
-                        {loading ? 'Lendo XML...' : 'Selecionar Arquivo .XML 📂'}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* ABA 4: Colar Texto */}
-                {activeTab === 'text' && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      const text = e.target.elements.rawText.value
-                      handleTextSubmit(text)
-                    }}
-                    className="nfe-text-box"
-                  >
-                    <h3>Colar Texto do Cupom Fiscal</h3>
-                    <p>Cole as linhas contendo a descrição dos produtos, quantidades e preços:</p>
-                    <textarea
-                      name="rawText"
-                      className="input-field textarea-nfe"
-                      rows="8"
-                      placeholder={`Exemplo:\nMERCADINHO DO ZE\n001 ALCATRA BOVINA 0,850 KG X 49,90 = 42,42\n002 PAO FRANCES 10 UN X 0,95 = 9,50\nTOTAL R$ 51,92`}
-                      disabled={loading}
-                      required
-                    />
-                    <button
-                      type="submit"
-                      className="btn btn-primary mt-3"
-                      disabled={loading}
-                    >
-                      {loading ? 'Processando...' : 'Interpretar Texto 📝'}
-                    </button>
-                  </form>
-                )}
-
-                {loading && (
-                  <div className="nfe-loading-overlay">
-                    <div className="spinner" />
-                    <p className="loading-text">{loadingProgress}</p>
-                  </div>
-                )}
-              </div>
+              {loading && <div className="nfe-simple-loading" role="status"><span className="spinner" />{loadingProgress}</div>}
+              <Suspense fallback={null}>
+                {scannerOpen && <BarcodeScannerModal isOpen onClose={() => setScannerOpen(false)} onScanSuccess={handleQrScan} />}
+              </Suspense>
             </div>
           ) : (
             /* TELA DE REVISÃO E CONFERÊNCIA PRÉ-ESTOQUE */

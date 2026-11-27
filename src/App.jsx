@@ -21,6 +21,13 @@ function App() {
   const [setupRequired, setSetupRequired] = useState(false)
   const [authUser, setAuthUser] = useState(() => getAuthSession()?.user || null)
   const [activeTab, setActiveTab] = useState('dashboard')
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('astrogestao.theme') === 'dark' ? 'dark' : 'light'
+    } catch {
+      return 'light'
+    }
+  })
   const [apiOnline, setApiOnline] = useState(false)
   const [loading, setLoading] = useState(() => Boolean(getAuthSession()))
   const [toast, setToast] = useState(null)
@@ -108,6 +115,18 @@ function App() {
     setAuthUser(null)
     setApiOnline(false)
     setLoading(false)
+  }
+
+  function toggleTheme() {
+    setTheme((current) => {
+      const next = current === 'dark' ? 'light' : 'dark'
+      try {
+        localStorage.setItem('astrogestao.theme', next)
+      } catch {
+        // A preferência continua ativa até recarregar, mesmo se o storage estiver bloqueado.
+      }
+      return next
+    })
   }
 
   function handleNavigate(tab, options = {}) {
@@ -198,7 +217,7 @@ function App() {
   }
 
   return (
-    <div className="erp-shell">
+    <div className="erp-shell" data-theme={theme}>
       <Sidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -207,6 +226,8 @@ function App() {
         onOpenNfeModal={() => setNfeModalOpen(true)}
         authUser={authUser}
         onLogout={handleLogout}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
 
       <main className="erp-main">

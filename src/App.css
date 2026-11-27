@@ -3258,6 +3258,248 @@
   align-items: stretch;
 }
 
+/* Importação de nota fiscal: identidade clara baseada no fluxo mobile AstroGestao. */
+.modal-card.nfe-modal--simple {
+  background: #fffaf5 !important;
+  border: 1px solid #ead8c7 !important;
+  color: #252447;
+  max-width: 760px;
+}
+
+.nfe-modal--simple .modal-header {
+  border-bottom-color: #f0e4d8;
+}
+
+.nfe-modal--simple .modal-header h2,
+.nfe-modal--simple .nfe-access-heading h3 {
+  color: #252447;
+}
+
+.nfe-modal--simple .modal-header p,
+.nfe-modal--simple .nfe-access-heading p {
+  color: #77748a;
+}
+
+.nfe-import-simple {
+  display: grid;
+  gap: 24px;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.nfe-access-card {
+  padding: clamp(20px, 4vw, 32px);
+  border: 1px solid #ead8c7;
+  border-radius: 24px;
+  background: #fffcf8;
+  display: grid;
+  gap: 18px;
+}
+
+.nfe-access-heading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.nfe-access-icon {
+  width: 56px;
+  height: 56px;
+  flex: 0 0 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #ffe2c9;
+  color: #252447;
+  font-size: 27px;
+}
+
+.nfe-access-heading h3 {
+  margin: 0 0 4px;
+  font-size: 1.15rem;
+}
+
+.nfe-access-heading p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.nfe-key-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 64px;
+  padding: 0 14px 0 18px;
+  border: 1px solid #e5d3c1;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.nfe-key-input-wrap:focus-within {
+  border-color: #8882ce;
+  box-shadow: 0 0 0 3px rgba(92, 84, 180, .12);
+}
+
+.nfe-key-input-wrap input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #252447;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.nfe-key-input-wrap input::placeholder { color: #89869a; }
+
+.nfe-key-input-wrap button {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: #343253;
+  font-size: 1.45rem;
+  cursor: pointer;
+}
+
+.nfe-key-progress {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #f8e7dc;
+}
+
+.nfe-key-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #f3b38e;
+  transition: width .18s ease;
+}
+
+.nfe-key-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #6f6c83;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.nfe-country-tag {
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: #fff0e5;
+  color: #343253;
+  font-family: inherit;
+}
+
+.nfe-key-submit {
+  width: 100%;
+  min-height: 58px;
+  border: 0;
+  border-radius: 999px;
+  background: #232044;
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .18s ease, transform .18s ease;
+}
+
+.nfe-key-submit:hover:not(:disabled) { background: #34305f; transform: translateY(-1px); }
+.nfe-key-submit:disabled { opacity: .65; cursor: wait; }
+
+.nfe-alternatives { display: grid; gap: 16px; }
+
+.nfe-alternatives-label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #77748a;
+  font-size: .85rem;
+  text-align: center;
+}
+
+.nfe-alternatives-label::before,
+.nfe-alternatives-label::after { content: ''; height: 1px; flex: 1; background: #f0e4d8; }
+
+.nfe-alternative-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+.nfe-secondary-button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 10px 16px;
+  border: 1px solid #e5d3c1;
+  border-radius: 999px;
+  background: transparent;
+  color: #292747;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nfe-secondary-button--accent { border-color: #ffe2d2; background: #fff0e7; }
+.nfe-secondary-button:disabled, .nfe-xml-link:disabled { opacity: .6; cursor: wait; }
+
+.nfe-xml-link {
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 4px 10px;
+  border: 0;
+  background: none;
+  color: #343253;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nfe-simple-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #5c5878;
+  text-align: center;
+}
+
+.nfe-modal--simple .form-error {
+  padding: 13px 16px;
+  border: 1px solid #efb7b2;
+  border-radius: 12px;
+  background: #fff0ef;
+  color: #8b302d;
+  line-height: 1.5;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 560px) {
+  .modal-backdrop:has(.nfe-modal--simple) { padding: 10px; }
+  .modal-card.nfe-modal--simple { width: 100%; max-height: 94dvh; overflow-y: auto; }
+  .nfe-modal--simple .modal-body { padding: 14px; }
+  .nfe-access-card { padding: 18px 14px; border-radius: 19px; gap: 15px; }
+  .nfe-access-heading { align-items: flex-start; gap: 12px; }
+  .nfe-access-icon { width: 46px; height: 46px; flex-basis: 46px; font-size: 22px; }
+  .nfe-key-input-wrap { min-height: 58px; padding-left: 12px; }
+  .nfe-key-input-wrap input { font-size: .95rem; }
+  .nfe-alternative-actions { grid-template-columns: 1fr; }
+}
+
 .financial-view .financial-dashboard-grid,
 .financial-view>.erp-card,
 .financial-view .purchases-table-wrapper,

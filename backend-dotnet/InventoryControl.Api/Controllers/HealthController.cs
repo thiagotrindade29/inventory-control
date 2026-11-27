@@ -30,7 +30,7 @@ public class HealthController : ControllerBase
                 {
                     status = "ok",
                     database = "online",
-                    engine = "ASP.NET Core .NET 9 + PostgreSQL",
+                    engine = "ASP.NET Core .NET 10 + PostgreSQL",
                     timestamp = DateTime.UtcNow
                 });
             }
